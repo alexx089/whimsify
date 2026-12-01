@@ -3,6 +3,7 @@ import { useCamera } from '../hooks/useCamera';
 import { FrameId, LayoutMode, CapturedPhoto } from '../types';
 import { FRAMES } from '../utils/framesAndStickers';
 import { sounds } from '../utils/audio';
+import { trackEvent } from '../utils/analytics';
 import {
   Camera,
   RefreshCw,
@@ -95,6 +96,12 @@ export const Photobooth: React.FC<PhotoboothProps> = ({
 
     const dataUrl = takeSnapshot();
     if (!dataUrl) return;
+
+    trackEvent('photo_snap', {
+      mode: 'photobooth',
+      frameId: selectedFrameId,
+      count: 1,
+    });
 
     const newPhoto: CapturedPhoto = {
       id: Math.random().toString(36).substring(2, 9),

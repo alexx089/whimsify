@@ -4,6 +4,7 @@ import { useCamera } from '../hooks/useCamera';
 import { WebGLFisheyeRenderer } from '../utils/webglFisheye';
 import { renderMirrorSelfieKeepsake } from '../utils/mirrorRenderer';
 import { sounds } from '../utils/audio';
+import { trackEvent } from '../utils/analytics';
 import {
   CircleDot,
   Camera,
@@ -110,6 +111,11 @@ export const MirrorMagic: React.FC<MirrorMagicProps> = ({ onNavigateHome }) => {
     });
 
     setCapturedMirrorDataUrl(finalDataUrl);
+    trackEvent('photo_snap', {
+      mode: 'mirror',
+      frameId: mirrorFrameStyle,
+      count: 1,
+    });
     sounds.playCelebration();
     confetti({
       particleCount: 60,
@@ -150,6 +156,10 @@ export const MirrorMagic: React.FC<MirrorMagicProps> = ({ onNavigateHome }) => {
   // Download high-res keepsake
   const handleDownload = () => {
     if (!capturedMirrorDataUrl) return;
+    trackEvent('strip_download', {
+      mode: 'mirror',
+      frameId: mirrorFrameStyle,
+    });
     const a = document.createElement('a');
     a.href = capturedMirrorDataUrl;
     a.download = `whimsy_mirror_selfie_${Date.now()}.png`;

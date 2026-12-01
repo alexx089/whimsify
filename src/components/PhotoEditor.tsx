@@ -4,6 +4,7 @@ import { FrameId, LayoutMode, CapturedPhoto, PlacedSticker } from '../types';
 import { FRAMES, FILTERS, STICKERS } from '../utils/framesAndStickers';
 import { renderPhotoboothStrip, getDefaultDate } from '../utils/canvasRenderer';
 import { sounds } from '../utils/audio';
+import { trackEvent } from '../utils/analytics';
 import {
   Download,
   RotateCcw,
@@ -47,10 +48,14 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
 
   const [activeTab, setActiveTab] = useState<'frames' | 'filters' | 'stickers' | 'text'>('frames');
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  const [previewBaseWidth, setPreviewBaseWidth] = useState<number>(520);
+  const [draggingStickerUid, setDraggingStickerUid] = useState<string | null>(null);
   const [isRendering, setIsRendering] = useState<boolean>(false);
   const [downloadSuccessModal, setDownloadSuccessModal] = useState<boolean>(false);
 
-  // Re-render strip when properties change
+  const previewOverlayRef = useRef<HTMLDivElement | null>(null);
+
+  // Re-render base strip preview (stickers are rendered as interactive draggable overlays)
   useEffect(() => {
     let isCancelled = false;
     const generatePreview = async () => {
@@ -63,7 +68,7 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
           frameId: selectedFrameId,
           layout: layoutMode,
           filterId: selectedFilterId,
-          stickers,
+          stickers: [], // Interactive sticker overlays handle live preview positioning at 60fps
           caption,
           showDateStamp,
           dateStampText,
@@ -88,7 +93,6 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
     selectedFrameId,
     layoutMode,
     selectedFilterId,
-    stickers,
     caption,
     showDateStamp,
     dateStampText,
@@ -119,6 +123,50 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
     setStickers((prev) =>
       prev.map((s) => (s.uid === uid ? { ...s, ...updates } : s))
     );
+  };
+
+  // Drag-and-drop reposition sticker directly on the preview strip
+  const handleStickerPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    sticker: PlacedSticker
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const container = previewOverlayRef.current;
+    if (!container) return;
+
+    setSelectedStickerUid(sticker.uid);
+    setDraggingStickerUid(sticker.uid);
+
+    const rect = container.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const initialX = sticker.x;
+    const initialY = sticker.y;
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const dxPct = ((moveEvent.clientX - startClientX) / rect.width) * 100;
+      const dyPct = ((moveEvent.clientY - startClientY) / rect.height) * 100;
+
+      const clampedX = Math.max(2, Math.min(98, Math.round((initialX + dxPct) * 10) / 10));
+      const clampedY = Math.max(2, Math.min(98, Math.round((initialY + dyPct) * 10) / 10));
+
+      setStickers((prev) =>
+        prev.map((s) =>
+          s.uid === sticker.uid ? { ...s, x: clampedX, y: clampedY } : s
+        )
+      );
+    };
+
+    const handlePointerUp = () => {
+      setDraggingStickerUid(null);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
   };
 
   // Download high-res final photostrip
@@ -155,6 +203,10 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+
+      trackEvent('strip_download', {
+        frameId: selectedFrameId,
+      });
 
       setDownloadSuccessModal(true);
     } catch (err) {
@@ -230,14 +282,82 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
               keepsake ♡
             </div>
 
-            {/* Strip Display Canvas / Image */}
-            <div className="relative rounded-xl overflow-hidden shadow-soft-lg border border-black/5 bg-[#FBF9F6]">
+            {/* Strip Display Canvas / Image with Interactive Draggable Stickers */}
+            <div
+              ref={previewOverlayRef}
+              onClick={() => setSelectedStickerUid(null)}
+              className="relative inline-block rounded-xl overflow-hidden shadow-soft-lg border border-black/5 bg-[#FBF9F6] select-none"
+            >
               {previewDataUrl ? (
-                <img
-                  src={previewDataUrl}
-                  alt="Whimsy Photostrip Preview"
-                  className="max-h-[620px] w-auto object-contain transition-opacity duration-300"
-                />
+                <>
+                  <img
+                    src={previewDataUrl}
+                    alt="Whimsy Photostrip Preview"
+                    draggable={false}
+                    onLoad={(e) => {
+                      const naturalW = e.currentTarget.naturalWidth;
+                      if (naturalW > 0) {
+                        setPreviewBaseWidth(naturalW / 1.5);
+                      }
+                    }}
+                    className="max-h-[620px] w-auto object-contain transition-opacity duration-300 block pointer-events-none"
+                  />
+
+                  {/* Interactive Draggable Sticker Layer (matches canvasRenderer 1:1) */}
+                  {stickers.map((s) => {
+                    const item = STICKERS.find((st) => st.id === s.stickerId);
+                    if (!item) return null;
+                    const isSelected = selectedStickerUid === s.uid;
+                    const isDragging = draggingStickerUid === s.uid;
+                    const widthPct = ((65 * (s.scale || 1)) / Math.max(1, previewBaseWidth)) * 100;
+
+                    return (
+                      <div
+                        key={s.uid}
+                        onPointerDown={(e) => handleStickerPointerDown(e, s)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedStickerUid(s.uid);
+                          setActiveTab('stickers');
+                        }}
+                        title="Drag to move sticker"
+                        style={{
+                          left: `${s.x}%`,
+                          top: `${s.y}%`,
+                          width: `${widthPct}%`,
+                          aspectRatio: '1 / 1',
+                          transform: `translate(-50%, -50%) rotate(${s.rotation || 0}deg)`,
+                          touchAction: 'none',
+                        }}
+                        className={`absolute z-10 flex items-center justify-center cursor-grab active:cursor-grabbing group/sticker transition-shadow ${
+                          isSelected || isDragging
+                            ? 'ring-2 ring-[#E89CB5] ring-offset-2 ring-offset-transparent rounded-xl bg-white/15'
+                            : 'hover:ring-2 hover:ring-[#DDD5F5]/80 rounded-xl'
+                        }`}
+                      >
+                        <div
+                          className="w-full h-full pointer-events-none [&>svg]:w-full [&>svg]:h-full"
+                          dangerouslySetInnerHTML={{ __html: item.svg }}
+                        />
+
+                        {isSelected && (
+                          <button
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemoveSticker(s.uid);
+                            }}
+                            title="Remove sticker"
+                            className="absolute -top-2.5 -right-2.5 w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center shadow-sm border border-white"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
               ) : (
                 <div className="w-64 h-96 flex flex-col items-center justify-center space-y-2">
                   <div className="w-8 h-8 border-3 border-[#E89CB5] border-t-transparent rounded-full animate-spin" />
@@ -247,12 +367,19 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
 
               {/* Rendering indicator badge */}
               {isRendering && (
-                <div className="absolute top-3 right-3 bg-white/90 backdrop-blur-sm px-2.5 py-1 rounded-full text-[10px] font-bold text-[#8C4D64] shadow border border-[#F6DCE5] flex items-center gap-1.5 animate-pulse">
+                <div className="absolute top-3 right-3 z-20 bg-white/90 backdrop-blur-sm px-2.5 py-1 rounded-full text-[10px] font-bold text-[#8C4D64] shadow border border-[#F6DCE5] flex items-center gap-1.5 animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#E89CB5]" />
                   <span>Updating...</span>
                 </div>
               )}
             </div>
+
+            {stickers.length > 0 && (
+              <p className="text-[11px] text-[#8C4D64] font-semibold mt-2 flex items-center gap-1">
+                <Move className="w-3 h-3" />
+                <span>Drag any sticker on the strip to move it anywhere!</span>
+              </p>
+            )}
 
             {/* Quick individual download links */}
             <div className="mt-4 pt-3 border-t border-[#F6DCE5] w-full text-center">
@@ -470,7 +597,7 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
                 <div className="space-y-3 pt-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#51465A]">
-                      Placed Stickers ({stickers.length}):
+                      Placed Stickers ({stickers.length}) — Drag on strip or fine-tune below:
                     </span>
                     <button
                       onClick={() => setStickers([])}
@@ -480,30 +607,103 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
                     </button>
                   </div>
 
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
                     {stickers.map((s, idx) => {
                       const item = STICKERS.find((st) => st.id === s.stickerId);
                       const isSelected = selectedStickerUid === s.uid;
                       return (
                         <div
                           key={s.uid}
-                          className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+                          onClick={() => setSelectedStickerUid(s.uid)}
+                          className={`p-3 rounded-xl border space-y-2.5 text-xs cursor-pointer transition-colors ${
                             isSelected
                               ? 'bg-[#FFF5F8] border-[#E89CB5]'
-                              : 'bg-white border-[#DDD5F5]'
+                              : 'bg-white border-[#DDD5F5] hover:border-[#E89CB5]/60'
                           }`}
                         >
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-[#7B6F85]">#{idx + 1}</span>
-                            <span className="font-semibold text-[#51465A]">
-                              {item?.name || 'Sticker'}
-                            </span>
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-[#7B6F85]">#{idx + 1}</span>
+                              <span className="font-semibold text-[#51465A]">
+                                {item?.name || 'Sticker'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {/* Quick Position Presets */}
+                              <div className="flex items-center gap-1" title="Quick position presets">
+                                {[
+                                  { label: '↖', x: 18, y: 12 },
+                                  { label: '↗', x: 82, y: 12 },
+                                  { label: '•', x: 50, y: 50 },
+                                  { label: '↙', x: 18, y: 88 },
+                                  { label: '↘', x: 82, y: 88 },
+                                ].map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      updateSticker(s.uid, { x: preset.x, y: preset.y });
+                                    }}
+                                    className="w-5 h-5 rounded bg-[#FAF7F2] hover:bg-[#F6DCE5] text-[10px] font-bold text-[#51465A] border border-[#DDD5F5] flex items-center justify-center"
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRemoveSticker(s.uid);
+                                }}
+                                className="text-gray-400 hover:text-rose-500 transition-colors p-1"
+                                title="Delete sticker"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
 
-                          {/* Controls: Scale, Rotation, Delete */}
-                          <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-1 text-[11px] text-[#7B6F85]">
-                              <span>Size:</span>
+                          {/* Position (X / Y), Size & Rotation Sliders */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                            <label className="flex flex-col gap-0.5 text-[10px] text-[#7B6F85]">
+                              <span>Left/Right ({Math.round(s.x)}%)</span>
+                              <input
+                                type="range"
+                                min="2"
+                                max="98"
+                                step="1"
+                                value={s.x}
+                                onChange={(e) =>
+                                  updateSticker(s.uid, {
+                                    x: parseFloat(e.target.value),
+                                  })
+                                }
+                                className="w-full h-1.5 bg-[#DDD5F5] rounded-lg appearance-none cursor-pointer"
+                              />
+                            </label>
+
+                            <label className="flex flex-col gap-0.5 text-[10px] text-[#7B6F85]">
+                              <span>Up/Down ({Math.round(s.y)}%)</span>
+                              <input
+                                type="range"
+                                min="2"
+                                max="98"
+                                step="1"
+                                value={s.y}
+                                onChange={(e) =>
+                                  updateSticker(s.uid, {
+                                    y: parseFloat(e.target.value),
+                                  })
+                                }
+                                className="w-full h-1.5 bg-[#DDD5F5] rounded-lg appearance-none cursor-pointer"
+                              />
+                            </label>
+
+                            <label className="flex flex-col gap-0.5 text-[10px] text-[#7B6F85]">
+                              <span>Size ({s.scale.toFixed(1)}x)</span>
                               <input
                                 type="range"
                                 min="0.5"
@@ -515,12 +715,12 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
                                     scale: parseFloat(e.target.value),
                                   })
                                 }
-                                className="w-16 h-1.5 bg-[#DDD5F5] rounded-lg appearance-none cursor-pointer"
+                                className="w-full h-1.5 bg-[#DDD5F5] rounded-lg appearance-none cursor-pointer"
                               />
-                            </div>
+                            </label>
 
-                            <div className="flex items-center gap-1 text-[11px] text-[#7B6F85]">
-                              <span>Rotate:</span>
+                            <label className="flex flex-col gap-0.5 text-[10px] text-[#7B6F85]">
+                              <span>Rotate ({s.rotation}°)</span>
                               <input
                                 type="range"
                                 min="-90"
@@ -532,17 +732,9 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
                                     rotation: parseInt(e.target.value),
                                   })
                                 }
-                                className="w-16 h-1.5 bg-[#DDD5F5] rounded-lg appearance-none cursor-pointer"
+                                className="w-full h-1.5 bg-[#DDD5F5] rounded-lg appearance-none cursor-pointer"
                               />
-                            </div>
-
-                            <button
-                              onClick={() => handleRemoveSticker(s.uid)}
-                              className="text-gray-400 hover:text-rose-500 transition-colors p-1"
-                              title="Delete sticker"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            </label>
                           </div>
                         </div>
                       );

@@ -8,23 +8,53 @@ import { PhotoEditor } from './components/PhotoEditor';
 import { MirrorMagic } from './components/MirrorMagic';
 import { FramesGallery } from './components/FramesGallery';
 import { AboutModal } from './components/AboutModal';
+import { AdminDashboard } from './components/AdminDashboard';
 import { FloatingDoodles } from './components/FloatingDoodles';
 import { sounds } from './utils/audio';
+import { trackEvent } from './utils/analytics';
+
+function isAdminLocation(): boolean {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+  return path === '/admin' || params.has('admin') || window.location.hash === '#admin';
+}
 
 export const App: React.FC = () => {
-  const [currentTab, setCurrentTab] = useState<NavigationTab>('home');
+  const [currentTab, setCurrentTab] = useState<NavigationTab>(() => {
+    if (typeof window !== 'undefined') {
+      if (isAdminLocation()) return 'admin';
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('duo') || params.get('room')) return 'duo';
+    }
+    return 'home';
+  });
   const [selectedFrameId, setSelectedFrameId] = useState<FrameId>('classic-white');
   const [sessionLayout, setSessionLayout] = useState<LayoutMode>('strip');
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [capturedPhotos, setCapturedPhotos] = useState<CapturedPhoto[]>([]);
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
-  // If URL has ?duo=... or ?room=..., auto-switch to Duo photobooth tab
+  // Track initial site visit (skip tracking owner admin views) and listen to browser back/forward
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('duo') || params.get('room')) {
-      setCurrentTab('duo');
+    if (!isAdminLocation()) {
+      trackEvent('page_view');
     }
+
+    const handlePopState = () => {
+      if (isAdminLocation()) {
+        setCurrentTab('admin');
+      } else {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('duo') || params.get('room')) {
+          setCurrentTab('duo');
+        } else {
+          setCurrentTab('home');
+        }
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   // Sound toggle
@@ -74,6 +104,11 @@ export const App: React.FC = () => {
     setCurrentTab(tab);
     if (tab !== 'photobooth') {
       setIsEditing(false);
+    }
+    if (tab === 'admin') {
+      window.history.pushState({}, '', '/admin');
+    } else if (isAdminLocation()) {
+      window.history.pushState({}, '', '/');
     }
   };
 
@@ -160,6 +195,13 @@ export const App: React.FC = () => {
           />
         )}
 
+        {/* PRIVATE OWNER ADMIN ROUTE (/admin) */}
+        {currentTab === 'admin' && (
+          <AdminDashboard
+            onNavigateHome={() => handleSelectTab('home')}
+          />
+        )}
+
       </main>
 
       {/* Whimsical Footer */}
@@ -210,8 +252,15 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          <div className="font-mono text-[11px] text-[#A399AB]">
-            100% Client-Side Privacy ♡ No Servers
+          <div className="font-mono text-[11px] text-[#A399AB] flex items-center gap-3">
+            <span>100% Client-Side Photos ♡</span>
+            <button
+              onClick={() => handleSelectTab('admin')}
+              className="text-[#C4B8CD] hover:text-[#8C4D64] transition-colors"
+              title="Owner Admin Login"
+            >
+              Admin
+            </button>
           </div>
         </div>
       </footer>

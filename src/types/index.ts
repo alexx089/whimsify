@@ -1,4 +1,40 @@
-export type NavigationTab = 'home' | 'photobooth' | 'duo' | 'mirror' | 'frames' | 'about';
+export type NavigationTab = 'home' | 'photobooth' | 'duo' | 'mirror' | 'frames' | 'about' | 'admin';
+
+export interface DailyAnalyticsBucket {
+  visits: number;
+  snaps: number;
+  downloads: number;
+  duoRooms: number;
+}
+
+export interface AnalyticsEventEntry {
+  id: string;
+  event: 'page_view' | 'photo_snap' | 'strip_download' | 'duo_room_created' | 'duo_room_joined';
+  mode: 'photobooth' | 'duo' | 'mirror' | null;
+  frameId: string | null;
+  count: number | null;
+  capacity: number | null;
+  timestamp: string;
+}
+
+export interface AdminAnalyticsStats {
+  version: number;
+  totalVisits: number;
+  totalPhotosSnapped: number;
+  totalDownloads: number;
+  duoRoomsCreated: number;
+  duoRoomsJoined: number;
+  mirrorSelfiesSnapped: number;
+  modeUsage: {
+    photobooth: number;
+    duo: number;
+    mirror: number;
+  };
+  frameUsage: Record<string, number>;
+  daily: Record<string, DailyAnalyticsBucket>;
+  recentEvents: AnalyticsEventEntry[];
+  updatedAt: string;
+}
 
 export type DuoSyncAction =
   | { type: 'START_COUNTDOWN'; seconds: number }

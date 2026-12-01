@@ -4,6 +4,7 @@ import { usePeerDuo, DuoConnectionStatus } from '../hooks/usePeerDuo';
 import { FrameId, LayoutMode, CapturedPhoto, DuoSyncAction, GroupPeer } from '../types';
 import { FRAMES } from '../utils/framesAndStickers';
 import { sounds } from '../utils/audio';
+import { trackEvent } from '../utils/analytics';
 import {
   Camera,
   Users,
@@ -334,6 +335,12 @@ export const DuoPhotobooth: React.FC<DuoPhotoboothProps> = ({
     const dataUrl = takeGroupSnapshot();
     if (!dataUrl) return;
 
+    trackEvent('photo_snap', {
+      mode: 'duo',
+      frameId: selectedFrameId,
+      count: 1,
+    });
+
     const newPhoto: CapturedPhoto = {
       id: Math.random().toString(36).substring(2, 9),
       dataUrl,
@@ -394,8 +401,10 @@ export const DuoPhotobooth: React.FC<DuoPhotoboothProps> = ({
     if (camera.status === 'ready' && camera.stream && duo.status === 'idle') {
       if (userRole === 'host') {
         duo.createRoom(camera.stream, undefined, selectedCapacity);
+        trackEvent('duo_room_created', { mode: 'duo', capacity: selectedCapacity });
       } else if (userRole === 'guest' && joinInputCode.trim()) {
         duo.joinRoom(joinInputCode.trim(), camera.stream);
+        trackEvent('duo_room_joined', { mode: 'duo' });
       }
     }
   }, [camera.status, camera.stream, duo.status, userRole, joinInputCode, selectedCapacity]);
