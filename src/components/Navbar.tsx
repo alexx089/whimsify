@@ -58,14 +58,14 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {/* Desktop Navigation */}
-        <nav className="hidden md:flex items-center gap-1.5 bg-[#FFF0F5]/80 p-1.5 rounded-full border border-[#F6DCE5]/70 shadow-sm">
+        <nav className="hidden lg:flex items-center gap-1 bg-[#FFF0F5]/80 p-1.5 rounded-full border border-[#F6DCE5]/70 shadow-sm">
           {navItems.map((item) => {
             const isActive = currentTab === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => handleNavClick(item.id)}
-                className={`relative px-4 py-2 rounded-full text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 ${
+                className={`relative px-3.5 py-2 rounded-full text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap ${
                   isActive
                     ? 'bg-white text-[#51465A] shadow-sm shadow-[#51465A]/5'
                     : 'text-[#7B6F85] hover:text-[#51465A] hover:bg-white/40'
@@ -104,7 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Mobile menu button */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden w-9 h-9 rounded-full bg-white border border-[#F6DCE5] flex items-center justify-center text-[#51465A] shadow-sm"
+            className="lg:hidden w-9 h-9 rounded-full bg-white border border-[#F6DCE5] flex items-center justify-center text-[#51465A] shadow-sm"
             aria-label="Toggle Navigation Menu"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -114,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-[#FFF9F0] border-b border-[#F6DCE5] px-4 py-3 space-y-1.5 animate-fadeIn">
+        <div className="lg:hidden bg-[#FFF9F0] border-b border-[#F6DCE5] px-4 py-3 space-y-1.5 animate-fadeIn">
           {navItems.map((item) => {
             const isActive = currentTab === item.id;
             return (

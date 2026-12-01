@@ -106,7 +106,7 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
       x: 35 + Math.random() * 30, // random center area
       y: 20 + Math.random() * 60,
       scale: 1,
-      rotation: (Math.random() - 0.5) * 30,
+      rotation: Math.round((Math.random() - 0.5) * 30),
     };
     setStickers((prev) => [...prev, newSticker]);
     setSelectedStickerUid(newSticker.uid);
@@ -573,7 +573,7 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
               </div>
 
               {/* Sticker Tray */}
-              <div className="grid grid-cols-5 gap-3 bg-[#FFF9F0] p-3 rounded-2xl border border-[#DDD5F5]">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-3 bg-[#FFF9F0] p-3 rounded-2xl border border-[#DDD5F5]">
                 {STICKERS.map((st) => (
                   <button
                     key={st.id}
@@ -720,7 +720,7 @@ export const PhotoEditor: React.FC<PhotoEditorProps> = ({
                             </label>
 
                             <label className="flex flex-col gap-0.5 text-[10px] text-[#7B6F85]">
-                              <span>Rotate ({s.rotation}°)</span>
+                              <span>Rotate ({Math.round(s.rotation)}°)</span>
                               <input
                                 type="range"
                                 min="-90"
